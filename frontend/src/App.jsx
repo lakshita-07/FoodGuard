@@ -43,14 +43,13 @@ function App() {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [backendStatus, setBackendStatus] = useState("checking");
-  const [aiEnabled, setAiEnabled] = useState(false);
 
   useEffect(() => {
     let active = true;
 
     async function loadOptions() {
       try {
-        const [{ response: healthResponse, data: health }, optionsResult] =
+        const [{ response: healthResponse }, optionsResult] =
           await Promise.all([
             requestJson(`${API_URL}/health`, {}, 3000),
             requestJson(`${API_URL}/options`, {}, 3000),
@@ -61,7 +60,6 @@ function App() {
         if (active) {
           setFoodCategories(optionsResult.data.food_categories ?? []);
           setFoodItems(optionsResult.data.food_items ?? []);
-          setAiEnabled(Boolean(health.ai_explanations));
           setBackendStatus("online");
         }
       } catch {
@@ -116,9 +114,7 @@ function App() {
     }
   }
 
-  const privacyNote = aiEnabled
-    ? "Your assessment is computed by FoodGuard. The selected item and rule details are sent to Groq only to rephrase the explanation."
-    : "Your assessment is computed by FoodGuard. No inputs are sent to an AI explanation service.";
+  const privacyNote = "Your assessment is computed by FoodGuard using its built-in food-safety rules.";
 
   return (
     <div className="page">

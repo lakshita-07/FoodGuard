@@ -13,9 +13,6 @@ or an AI API.
 quality guidance when available.
 - Reports its rule basis, a qualitative confidence level, and an explicit
 warning when the request falls outside its documented assessment range.
-- Optionally uses Groq to rephrase the already-computed explanation. If Groq is
-  missing, times out, or returns an API error, the deterministic assessment is
-  still returned.
 
 This is consumer guidance, not a guarantee that food is safe. Risk categories
 are not probabilities. The check cannot determine whether a product is open,
@@ -40,7 +37,6 @@ Sources:
 
 - Python 3.9 or newer
 - Node.js 20.19+ or 22.12+
-- A Groq API key is optional
 
 ## Backend setup
 
@@ -53,13 +49,8 @@ cp .env.example .env
 ```
 
 The API is available at `http://127.0.0.1:8000`. `GET /health` reports service
-and optional AI status; `GET /options` supplies FoodKeeper categories, food
-items, and packaging options.
-
-To enable optional explanation rephrasing, set `GROQ_API_KEY` in `backend/.env`.
-Do not commit credentials. When enabled, FoodGuard sends the selected item and
-rule-derived result to Groq only to rephrase the explanation; Groq never
-determines or changes the risk result.
+status; `GET /options` supplies FoodKeeper categories, food items, and packaging
+options.
 
 ## Frontend setup
 
@@ -77,9 +68,6 @@ Set `VITE_API_URL` to the deployed backend URL for production.
 
 Backend configuration is documented in [`backend/.env.example`](backend/.env.example):
 
-- `GROQ_API_KEY`: optional; omit to disable AI wording.
-- `GROQ_MODEL`: optional model name.
-- `GROQ_TIMEOUT_SECONDS`: AI timeout; defaults to 4 seconds.
 - `CORS_ORIGINS`: comma-separated browser origins.
 - `PREDICT_RATE_LIMIT_PER_MINUTE`: per-client in-memory limit; defaults to 30.
 

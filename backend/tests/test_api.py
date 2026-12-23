@@ -46,14 +46,12 @@ class SafetyRuleTests(unittest.TestCase):
 class ApiTests(unittest.TestCase):
     def setUp(self):
         self.original_rate_limit = main.rate_limit
-        self.original_client = main.client
         main.rate_limit = 30
         main.rate_windows.clear()
         self.client = TestClient(main.app)
 
     def tearDown(self):
         main.rate_limit = self.original_rate_limit
-        main.client = self.original_client
         main.rate_windows.clear()
 
     def test_options_endpoint_serves_foodkeeper_entries(self):
@@ -76,15 +74,14 @@ class ApiTests(unittest.TestCase):
             response.headers["access-control-allow-origin"], "http://localhost:5173"
         )
 
-    def test_prediction_works_without_groq(self):
-        main.client = None
+    def test_prediction_returns_rule_based_explanation(self):
         response = self.client.post(
             "/predict",
             json={"food_id": 618, "temperature": 20, "days_stored": 1},
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["risk"], "Low")
-        self.assertEqual(response.json()["explanation_status"], "disabled")
+        self.assertIn(response.json()["basis"], response.json()["explanation"])
 
     def test_prediction_rejects_unknown_food_item(self):
         response = self.client.post(
