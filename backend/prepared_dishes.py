@@ -1,157 +1,161 @@
 from __future__ import annotations
 
-CONSERVATIVE_GUIDANCE_HOURS = 72
-LATEST_GUIDANCE_HOURS = 96
-REFRIGERATOR_MAX_C = 4
-FREEZER_MAX_C = -18
-HOT_DAY_C = 32.2
-LEFTOVER_SOURCE = "https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts"
+from typing import Optional
+
+FSSAI_HOME_GUIDE = (
+    "https://sharefood.eatrightindia.gov.in/pdf/Guidance-Document-for-home.pdf"
+)
+FSSAI_FOOD_HANDLING_GUIDE = (
+    "https://www.fssai.gov.in/upload/knowledge_hub/1703415b34b13318ad0Bhog%20Manual.pdf"
+)
+FSSAI_COLD_MAX_C = 5
+FSSAI_FROZEN_MAX_C = -18
+FSSAI_HOT_HOLD_MIN_C = 60
+FSSAI_DANGER_ZONE_MAX_HOURS = 4
+COOKED_FOOD_EARLY_COLD_GUIDE_HOURS = 12
+COOKED_FOOD_LATE_COLD_GUIDE_HOURS = 24
 
 
 def assess_prepared_dish(
     dish_name: str,
-    ingredients: str,
     storage_temperature_c: float,
-    hours_since_prepared: float | None,
-    hours_unrefrigerated: float | None,
-    hot_environment: bool,
+    hours_since_prepared: Optional[float],
+    hours_in_danger_zone: Optional[float],
+    cold_storage_confirmed: Optional[bool],
 ) -> dict:
-    """Give cautious, general leftover guidance from reported storage conditions."""
+    """Apply general FSSAI home guidance without inferring safety from a recipe."""
     result = {
         "food": dish_name,
-        "ingredients": ingredients,
-        "risk": "Unknown",
+        "decision": "Need more information",
         "basis": "",
         "recommendation": "",
-        "confidence": "Limited",
         "confidence_note": (
-            "This is general cooked-leftover guidance. Ingredient names alone cannot "
-            "confirm a dish's safety or exact shelf life."
+            "This is general FSSAI home-storage guidance, not a recipe-specific shelf-life test. "
+            "A temperature reading cannot prove the dish was handled safely throughout."
         ),
-        "source": LEFTOVER_SOURCE,
-        "storage_guidance": "Refrigerate cooked leftovers promptly and use within 3–4 days.",
+        "source": FSSAI_HOME_GUIDE,
+        "secondary_source": FSSAI_FOOD_HANDLING_GUIDE,
+        "storage_guidance": (
+            "FSSAI Eat Right India lists cooked food at 12–24 hours refrigerated "
+            "and 4–6 hours at room temperature. FoodGuard uses the shorter end as a cautious guide."
+        ),
         "hours_remaining": None,
-        "out_of_range": False,
-        "range_warning": None,
     }
 
-    allowed_unrefrigerated_hours = 1 if hot_environment else 2
-    if hours_unrefrigerated is None:
-        result["basis"] = "The time the dish spent unrefrigerated is unknown."
+    if hours_in_danger_zone is None:
+        result["basis"] = "The time the dish spent between 5°C and 60°C is unknown."
         result["recommendation"] = (
-            "FoodGuard cannot assess the remaining storage window without that history. "
-            "If you are unsure whether it exceeded the safe time out, discard it."
+            "FoodGuard cannot make a reliable storage assessment without that history. "
+            "If you cannot confirm how long it was in this temperature range, do not rely on an estimated use-by time."
         )
         return result
 
-    if hours_unrefrigerated > allowed_unrefrigerated_hours:
+    if hours_in_danger_zone > FSSAI_DANGER_ZONE_MAX_HOURS:
         result.update(
-            risk="Critical",
+            decision="Discard",
             basis=(
-                f"The dish was unrefrigerated for {hours_unrefrigerated:g} hours. "
-                f"The reported time exceeds the {allowed_unrefrigerated_hours}-hour "
-                f"limit{(' for a hot environment' if hot_environment else '')}."
+                f"The reported time between 5°C and 60°C is {hours_in_danger_zone:g} hours, "
+                "past the 4-hour cautious limit used from FSSAI guidance."
             ),
-            recommendation="Discard the dish. Refrigerating or reheating it now cannot undo the time already spent out.",
-            confidence="High",
+            recommendation="Discard the dish. Cooling or reheating it now does not undo the earlier storage history.",
             storage_guidance=None,
         )
         return result
 
-    if storage_temperature_c <= FREEZER_MAX_C:
+    if storage_temperature_c <= FSSAI_FROZEN_MAX_C:
+        if cold_storage_confirmed is not True:
+            result["basis"] = "The current reading is at or below -18°C, but continuous frozen storage is not confirmed."
+            result["recommendation"] = (
+                "FoodGuard cannot estimate a storage window unless you can confirm it stayed frozen continuously."
+            )
+            return result
         result.update(
-            risk="Low",
-            basis="The reported storage temperature is at or below -18°C (0°F).",
+            decision="Frozen storage",
+            basis="The dish is reported frozen continuously at or below -18°C.",
             recommendation=(
-                "Keep the dish continuously frozen. No exact use-by date is estimated; "
-                "freezer storage guidance is mainly about quality."
+                "Keep it frozen. FoodGuard does not assign a recipe-specific use-by date; "
+                "follow any applicable food or package instructions."
             ),
-            confidence="Moderate",
-            storage_guidance="Continuously frozen food remains safe indefinitely; quality can decline over time.",
+            storage_guidance="FSSAI storage guidance sets frozen food at -18°C or below.",
         )
         return result
 
-    if storage_temperature_c <= REFRIGERATOR_MAX_C:
-        if hours_since_prepared is None:
-            result["basis"] = (
-                "The dish is reported refrigerated at or below 4°C, but its preparation time is unknown."
-            )
+    if storage_temperature_c <= FSSAI_COLD_MAX_C:
+        if cold_storage_confirmed is not True:
+            result["basis"] = "The current reading is at or below 5°C, but continuous refrigerated storage is not confirmed."
             result["recommendation"] = (
-                "FoodGuard cannot calculate how much of the 3–4 day leftover window remains. "
-                "Use the preparation date if you can confirm it; if you cannot, do not rely on an estimated expiry."
+                "FoodGuard cannot estimate how much of the refrigerated guidance window remains. "
+                "Confirm the dish stayed at or below 5°C after it was chilled."
             )
             return result
-
-        hours_remaining = CONSERVATIVE_GUIDANCE_HOURS - hours_since_prepared
-        if hours_since_prepared > LATEST_GUIDANCE_HOURS:
+        if hours_since_prepared is None:
+            result["basis"] = "Continuous refrigeration at or below 5°C is reported, but the preparation time is unknown."
+            result["recommendation"] = (
+                "FoodGuard cannot calculate a remaining use-by window without the preparation time. "
+                "Do not use an estimated date."
+            )
+            return result
+        if hours_since_prepared > COOKED_FOOD_LATE_COLD_GUIDE_HOURS:
             result.update(
-                risk="High",
+                decision="Discard",
                 basis=(
-                    f"The dish has been stored for {hours_since_prepared:g} hours. "
-                    "That is beyond the 3–4 day refrigerated leftover guidance."
+                    f"The dish was prepared {hours_since_prepared:g} hours ago, beyond "
+                    "the 12–24 hour refrigerated cooked-food range in the FSSAI home guide."
                 ),
                 recommendation="Discard the dish.",
-                confidence="Moderate",
-                storage_guidance="Refrigerated cooked leftovers: 3–4 days at or below 4°C (40°F).",
+                storage_guidance=None,
                 hours_remaining=0,
             )
-        elif hours_remaining < 0:
+        elif hours_since_prepared >= COOKED_FOOD_EARLY_COLD_GUIDE_HOURS:
             result.update(
-                risk="Medium",
+                decision="Use promptly",
                 basis=(
-                    f"The dish has been stored for {hours_since_prepared:g} hours. "
-                    "It is past the early end of the 3–4 day refrigerated leftover guidance."
+                    f"The dish was prepared {hours_since_prepared:g} hours ago and is past "
+                    "the cautious 12-hour point in the FSSAI home guide's 12–24 hour refrigerated range."
                 ),
                 recommendation=(
-                    "Use it promptly if it was cooled quickly and kept continuously refrigerated. "
-                    "Discard it once it is beyond 4 days from preparation."
+                    "Use it now if it was cooled quickly and stayed at or below 5°C. "
+                    "Do not keep it beyond 24 hours from preparation."
                 ),
-                confidence="Limited",
-                storage_guidance="Refrigerated cooked leftovers: 3–4 days at or below 4°C (40°F).",
                 hours_remaining=0,
             )
         else:
+            hours_remaining = COOKED_FOOD_EARLY_COLD_GUIDE_HOURS - hours_since_prepared
             result.update(
-                risk="Low",
+                decision="Within cautious guide",
                 basis=(
-                    f"The dish is reported refrigerated at or below 4°C and was prepared "
-                    f"{hours_since_prepared:g} hours ago. General cooked-leftover guidance is 3–4 days; "
-                    "the suggested window uses the earlier 3-day point."
+                    f"The dish was prepared {hours_since_prepared:g} hours ago and is reported "
+                    "continuously refrigerated at or below 5°C. The FSSAI home guide lists 12–24 hours."
                 ),
                 recommendation=(
-                    f"Use it within about {hours_remaining:g} more hours, provided it was cooled promptly "
-                    "and stayed refrigerated. This is a guidance window, not a guarantee of safety."
+                    f"Use within about {hours_remaining:g} more hours to stay within the cautious "
+                    "12-hour end of that general range. This is guidance, not a safety guarantee."
                 ),
-                confidence="Moderate",
-                storage_guidance="Refrigerated cooked leftovers: 3–4 days at or below 4°C (40°F).",
                 hours_remaining=hours_remaining,
             )
         return result
 
-    if storage_temperature_c >= 60:
+    if storage_temperature_c < FSSAI_HOT_HOLD_MIN_C:
         result.update(
-            risk="Limited",
-            basis="The reported temperature is at or above 60°C (140°F), the hot-holding threshold.",
-            recommendation=(
-                "This only applies if the dish has been kept continuously hot at or above 60°C. "
-                "FoodGuard cannot verify its earlier handling or internal temperature."
+            decision="Chill now",
+            basis=(
+                f"The current reading is {storage_temperature_c:g}°C, within FSSAI's 5–60°C "
+                "temperature danger zone. The reported exposure is not over the 4-hour cautious limit."
             ),
-            confidence="Limited",
-            storage_guidance="Keep hot food continuously at or above 60°C (140°F), or cool and refrigerate it promptly.",
+            recommendation=(
+                "Move the dish into a refrigerator at or below 5°C now. FoodGuard cannot estimate "
+                "a refrigerated use-by window from a room-temperature reading."
+            ),
         )
         return result
 
     result.update(
-        risk="Medium",
-        basis=(
-            f"The dish is currently at {storage_temperature_c:g}°C, above the 4°C refrigerator "
-            "guideline and below the 60°C hot-holding threshold."
-        ),
+        decision="Hot holding only",
+        basis="The current reading is at or above 60°C, FSSAI's hot-holding threshold.",
         recommendation=(
-            "Move it to a refrigerator at or below 4°C now if it is still within the "
-            f"{allowed_unrefrigerated_hours}-hour time limit. Do not use this as a remaining shelf-life estimate."
+            "This reading alone cannot confirm the dish stayed hot throughout. Keep it continuously "
+            "at or above 60°C while serving, or cool it quickly and refrigerate it at or below 5°C."
         ),
-        confidence="Limited",
-        storage_guidance="Refrigerated cooked leftovers: 3–4 days at or below 4°C (40°F).",
+        storage_guidance="FSSAI guidance: keep hot food at or above 60°C and chilled food below 5°C.",
     )
     return result

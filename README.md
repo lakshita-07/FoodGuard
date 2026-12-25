@@ -1,16 +1,18 @@
 # FoodGuard
 
-FoodGuard checks food storage conditions using USDA time-and-temperature
-guidance and product-specific storage times from the USDA FSIS FoodKeeper data.
-The risk assessment is deterministic and does not depend on a trained ML model
-or an AI API.
+FoodGuard checks food storage conditions with deterministic rules. Cooked-dish
+checks use general FSSAI guidance for India. Food-item checks use the USDA FSIS
+FoodKeeper data snapshot and should be treated as a US reference.
 
 ## What the assessment does
 
-- Lets users check a FoodKeeper item or describe a homemade dish and its ingredients.
-- Uses preparation age, time unrefrigerated, and current storage temperature for general cooked-leftover guidance.
-- Applies the USDA danger zone of 40–140°F (4.4–60°C), with a maximum of 2
-  unrefrigerated hours, or 1 hour above 90°F (32.2°C).
+- Lets users check a FoodKeeper item or a cooked dish.
+- Uses preparation time, time between 5°C and 60°C, current temperature, and
+  confirmation of continuous cold storage for the general cooked-dish check.
+- Uses cautious thresholds from the linked FSSAI references: chilled food at
+  or below 5°C, frozen food at or below -18°C, and hot holding at or above
+  60°C. The cooked-food home guide gives broad time ranges, not recipe-specific
+  shelf lives.
 - Uses the selected FoodKeeper product's refrigerator, pantry, and freezer
 quality guidance when available.
 - Reports its rule basis, a qualitative confidence level, and an explicit
@@ -28,10 +30,10 @@ data snapshot (data version 128; source file last modified in 2018). The
 snapshot. Product shelf-life data may vary with preparation and package state;
 follow the product label and check the current USDA FoodKeeper entry.
 
-Prepared-dish checks use general cooked-leftover guidance. The ingredient list
-describes the dish; it does not independently determine safety or create an
-exact expiry date. If preparation or unrefrigerated time is unknown, the API
-reports that it cannot estimate the remaining storage window.
+Prepared-dish checks do not infer safety from the dish name or ingredients.
+They use general FSSAI home-storage guidance, which cannot establish a
+recipe-specific expiry date. If the time in the 5–60°C range or continuous cold
+storage is unknown, FoodGuard says it cannot estimate a remaining window.
 
 Sources:
 
@@ -39,6 +41,8 @@ Sources:
 - [USDA FSIS danger zone guidance](https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/danger-zone-40f-140f)
 - [FoodSafety.gov cold food storage charts](https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts)
 - [FoodSafety.gov FoodKeeper app](https://www.foodsafety.gov/keep-food-safe/foodkeeper-app)
+- [FSSAI Eat Right India home food-safety guide](https://sharefood.eatrightindia.gov.in/pdf/Guidance-Document-for-home.pdf)
+- [FSSAI Bhog food-handling manual](https://www.fssai.gov.in/upload/knowledge_hub/1703415b34b13318ad0Bhog%20Manual.pdf)
 
 ## Requirements
 
