@@ -30,6 +30,12 @@ function describeError(error) {
   return typeof error === "string" ? error : "The backend rejected this request.";
 }
 
+function localDateTimeNow() {
+  const now = new Date();
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  return now.toISOString().slice(0, 16);
+}
+
 function App() {
   const [foodCategories, setFoodCategories] = useState([]);
   const [foodItems, setFoodItems] = useState([]);
@@ -39,11 +45,10 @@ function App() {
   const [temperature, setTemperature] = useState("");
   const [daysStored, setDaysStored] = useState("");
   const [dishName, setDishName] = useState("");
-  const [ingredients, setIngredients] = useState("");
   const [dishTemperature, setDishTemperature] = useState("4");
-  const [hoursSincePrepared, setHoursSincePrepared] = useState("");
-  const [hoursUnrefrigerated, setHoursUnrefrigerated] = useState("");
-  const [hotEnvironment, setHotEnvironment] = useState(false);
+  const [preparedAt, setPreparedAt] = useState("");
+  const [hoursInDangerZone, setHoursInDangerZone] = useState("");
+  const [coldStorageConfirmed, setColdStorageConfirmed] = useState("");
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [backendStatus, setBackendStatus] = useState("checking");
@@ -84,16 +89,19 @@ function App() {
     setResult(null);
     const isDish = mode === "dish";
     const endpoint = isDish ? "/assess-dish" : "/predict";
+    const preparedTime = preparedAt ? new Date(preparedAt).getTime() : null;
+    const hoursSincePrepared = preparedTime === null
+      ? null
+      : Math.max(0, (Date.now() - preparedTime) / 3_600_000);
     const payload = isDish
       ? {
           dish_name: dishName,
-          ingredients,
           storage_temperature_c: Number(dishTemperature),
-          hours_since_prepared:
-            hoursSincePrepared === "" ? null : Number(hoursSincePrepared),
-          hours_unrefrigerated:
-            hoursUnrefrigerated === "" ? null : Number(hoursUnrefrigerated),
-          hot_environment: hotEnvironment,
+          hours_since_prepared: hoursSincePrepared,
+          hours_in_danger_zone:
+            hoursInDangerZone === "" ? null : Number(hoursInDangerZone),
+          cold_storage_confirmed:
+            coldStorageConfirmed === "" ? null : coldStorageConfirmed === "yes",
         }
       : {
           food_id: Number(foodId),
@@ -128,7 +136,12 @@ function App() {
   }
 
   const filteredItems = foodItems.filter((item) => item.category === foodCategory);
-  const riskName = result?.risk?.toLowerCase().replaceAll(" ", "-") || "unknown";
+  const resultClass = result?.mode === "dish"
+    ? result.decision === "Discard" ? "critical"
+      : result.decision === "Use promptly" || result.decision === "Chill now" ? "medium"
+        : result.decision === "Need more information" ? "unknown" : "low"
+    : (result?.risk || "unknown").toLowerCase();
+  const riskName = resultClass.replaceAll(" ", "-");
 
   return (
     <div className="app-shell">
@@ -155,7 +168,7 @@ function App() {
           <div className="hero-copy">
             <div className="hero-kicker"><span /> A clearer way to check what’s in your kitchen</div>
             <h1>Good food deserves<br /><em>a little certainty.</em></h1>
-            <p>Check everyday storage conditions or get a careful guide for a homemade dish.</p>
+            <p>Clear, source linked guidance for stored food and cooked dishes, with uncertainty shown plainly.</p>
           </div>
           <div className="hero-art" aria-hidden="true">
             <div className="art-orbit orbit-one" />
@@ -187,7 +200,7 @@ function App() {
                 onClick={() => { setMode("dish"); setResult(null); }}
               >
                 <span className="mode-icon dish-icon" aria-hidden="true">✳</span>
-                <span className="mode-copy"><strong>Homemade dish</strong><small>Sambar, curry, soup & more</small></span>
+                <span className="mode-copy"><strong>Cooked dish · India</strong><small>General FSSAI home guidance</small></span>
                 <span className="mode-arrow" aria-hidden="true">↗</span>
               </button>
               <button
@@ -198,7 +211,7 @@ function App() {
                 onClick={() => { setMode("item"); setResult(null); }}
               >
                 <span className="mode-icon item-icon" aria-hidden="true">◌</span>
-                <span className="mode-copy"><strong>Food item</strong><small>Browse FoodKeeper guidance</small></span>
+                <span className="mode-copy"><strong>Packaged or raw item</strong><small>USDA FoodKeeper reference</small></span>
                 <span className="mode-arrow" aria-hidden="true">↗</span>
               </button>
             </div>
@@ -208,16 +221,11 @@ function App() {
                 <>
                   <div className="form-heading">
                     <span className="form-number">A</span>
-                    <div><h3>Tell us about the dish</h3><p>Ingredients add context; storage history drives the guidance.</p></div>
+                    <div><h3>Tell us how it was stored</h3><p>The dish name is a label. Storage history drives this general FSSAI check.</p></div>
                   </div>
                   <div className="field">
                     <label htmlFor="dish-name">Dish name</label>
                     <input id="dish-name" value={dishName} onChange={(event) => setDishName(event.target.value)} placeholder="e.g. Sambar" maxLength="120" required />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="ingredients">Main ingredients</label>
-                    <textarea id="ingredients" value={ingredients} onChange={(event) => setIngredients(event.target.value)} placeholder="Toor dal, vegetables, tamarind, spices…" maxLength="500" rows="2" required />
-                    <span className="field-hint">Separate ingredients with commas. This helps describe the dish.</span>
                   </div>
                   <div className="field-row">
                     <div className="field">
@@ -226,22 +234,26 @@ function App() {
                       <span className="field-hint">Use your fridge reading if chilled.</span>
                     </div>
                     <div className="field">
-                      <label htmlFor="hours-prepared">Hours since prepared</label>
-                      <div className="input-with-unit"><input id="hours-prepared" type="number" value={hoursSincePrepared} onChange={(event) => setHoursSincePrepared(event.target.value)} min="0" max="87600" step="any" placeholder="Unknown" /><span>hrs</span></div>
-                      <span className="field-hint">Leave blank if you don’t know.</span>
+                      <label htmlFor="prepared-at">When was it prepared?</label>
+                      <input id="prepared-at" type="datetime-local" value={preparedAt} onChange={(event) => setPreparedAt(event.target.value)} max={localDateTimeNow()} />
+                      <span className="field-hint">Leave blank if unknown. FoodGuard won’t make up a use-by time.</span>
                     </div>
                   </div>
                   <div className="field-row field-row-bottom">
                     <div className="field">
-                      <label htmlFor="hours-out">Total time unrefrigerated</label>
-                      <div className="input-with-unit"><input id="hours-out" type="number" value={hoursUnrefrigerated} onChange={(event) => setHoursUnrefrigerated(event.target.value)} min="0" max="8760" step="any" placeholder="Unknown" /><span>hrs</span></div>
-                      <span className="field-hint">From cooking until it was chilled.</span>
+                      <label htmlFor="hours-danger">Total time between 5°C and 60°C</label>
+                      <div className="input-with-unit"><input id="hours-danger" type="number" value={hoursInDangerZone} onChange={(event) => setHoursInDangerZone(event.target.value)} min="0" max="8760" step="any" placeholder="Unknown" /><span>hrs</span></div>
+                      <span className="field-hint">Add time from cooling, serving, and any time out of cold storage.</span>
                     </div>
-                    <label className="hot-toggle">
-                      <input type="checkbox" checked={hotEnvironment} onChange={(event) => setHotEnvironment(event.target.checked)} />
-                      <span className="toggle-ui" aria-hidden="true" />
-                      <span><strong>Hot day or room</strong><small>Above 32°C / 90°F</small></span>
-                    </label>
+                    <div className="field">
+                      <label htmlFor="cold-confirm">If chilled or frozen, was it kept there continuously?</label>
+                      <select id="cold-confirm" value={coldStorageConfirmed} onChange={(event) => setColdStorageConfirmed(event.target.value)}>
+                        <option value="">I’m not sure / not applicable</option>
+                        <option value="yes">Yes, continuously</option>
+                        <option value="no">No</option>
+                      </select>
+                      <span className="field-hint">A current temperature reading can’t verify earlier storage.</span>
+                    </div>
                   </div>
                 </>
               ) : (
@@ -312,20 +324,20 @@ function App() {
             {result && !result.error && (
               <div className="result-content" aria-live="polite" aria-atomic="true">
                 <div className={`result-status risk-${riskName}`}>
-                  <span className="risk-mark" aria-hidden="true">{result.risk === "Low" ? "✓" : result.risk === "Unknown" ? "?" : "!"}</span>
-                  <div><span className="risk-label">{result.mode === "dish" ? "Storage read" : "Rule-based risk"}</span><strong>{result.risk}</strong></div>
+                  <span className="risk-mark" aria-hidden="true">{(result.risk || result.decision) === "Low" || (result.risk || "").toLowerCase() === "low" ? "✓" : (result.risk || result.decision) === "Unknown" || (result.decision || "").toLowerCase().includes("information") ? "?" : "!"}</span>
+                  <div><span className="risk-label">{result.mode === "dish" ? "FSSAI guidance" : "Rule-based risk"}</span><strong>{result.risk || result.decision}</strong></div>
                 </div>
                 {result.mode === "dish" && result.hours_remaining !== null && result.hours_remaining !== undefined && result.hours_remaining > 0 && (
                   <div className="window-card"><span className="window-icon" aria-hidden="true">◷</span><div><span>Estimated guidance window</span><strong>{result.hours_remaining < 24 ? `${Math.ceil(result.hours_remaining)} hours remaining` : `About ${Math.ceil(result.hours_remaining / 24)} days remaining`}</strong></div></div>
                 )}
                 <div className="result-summary">
                   <div><span>{result.mode === "dish" ? "Dish" : "Food item"}</span><strong>{result.food}</strong></div>
-                  {result.mode === "dish" && <div><span>Ingredients noted</span><strong>{result.ingredients}</strong></div>}
-                  <div><span>Confidence</span><strong>{result.confidence}</strong></div>
+                  {result.mode === "item" && <div><span>Confidence</span><strong>{result.confidence}</strong></div>}
                 </div>
-                <div className="result-explanation"><div className="eyebrow">Why this result</div><p>{result.explanation}</p>{result.confidence_note && <p className="result-note">{result.confidence_note}</p>}</div>
+                <div className="result-explanation"><div className="eyebrow">Why this result</div><p>{result.mode === "dish" ? result.basis : result.explanation}</p><p>{result.mode === "dish" ? result.recommendation : result.confidence_note}</p>{result.confidence_note && result.mode === "dish" && <p className="result-note">{result.confidence_note}</p>}</div>
                 {result.storage_guidance && <div className="guidance-strip"><span className="guidance-spark" aria-hidden="true">✳</span><div><span>Storage guide</span><p>{result.storage_guidance}</p></div></div>}
-                {result.source && <a className="source-link" href={result.source} target="_blank" rel="noreferrer">View guidance source <span aria-hidden="true">↗</span></a>}
+                {result.source && <a className="source-link" href={result.source} target="_blank" rel="noreferrer">{result.mode === "dish" ? "FSSAI home guide" : "View guidance source"} <span aria-hidden="true">↗</span></a>}
+                {result.secondary_source && <a className="source-link" href={result.secondary_source} target="_blank" rel="noreferrer">FSSAI food handling guidance <span aria-hidden="true">↗</span></a>}
               </div>
             )}
             <div className="result-footnote"><span className="footnote-dot" /> Guidance is not a guarantee of safety. When storage history is unknown, FoodGuard won’t invent an expiry date.</div>

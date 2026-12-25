@@ -49,11 +49,10 @@ class PreparedDishInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     dish_name: str = Field(min_length=1, max_length=120)
-    ingredients: str = Field(min_length=2, max_length=500)
     storage_temperature_c: float = Field(ge=-100, le=100, allow_inf_nan=False)
     hours_since_prepared: Optional[float] = Field(default=None, ge=0, le=87600, allow_inf_nan=False)
-    hours_unrefrigerated: Optional[float] = Field(default=None, ge=0, le=8760, allow_inf_nan=False)
-    hot_environment: bool = False
+    hours_in_danger_zone: Optional[float] = Field(default=None, ge=0, le=8760, allow_inf_nan=False)
+    cold_storage_confirmed: Optional[bool] = None
 
 
 def check_rate_limit(client_ip: str, now: float | None = None) -> None:
@@ -125,13 +124,11 @@ def assess_dish(data: PreparedDishInput, request: Request):
     check_rate_limit(client_ip)
     assessment = assess_prepared_dish(
         dish_name=data.dish_name,
-        ingredients=data.ingredients,
         storage_temperature_c=data.storage_temperature_c,
         hours_since_prepared=data.hours_since_prepared,
-        hours_unrefrigerated=data.hours_unrefrigerated,
-        hot_environment=data.hot_environment,
+        hours_in_danger_zone=data.hours_in_danger_zone,
+        cold_storage_confirmed=data.cold_storage_confirmed,
     )
     return {
         **assessment,
-        "explanation": f"{assessment['basis']}\n{assessment['recommendation']}",
     }
