@@ -7,6 +7,8 @@ or an AI API.
 
 ## What the assessment does
 
+- Lets users check a FoodKeeper item or describe a homemade dish and its ingredients.
+- Uses preparation age, time unrefrigerated, and current storage temperature for general cooked-leftover guidance.
 - Applies the USDA danger zone of 40–140°F (4.4–60°C), with a maximum of 2
   unrefrigerated hours, or 1 hour above 90°F (32.2°C).
 - Uses the selected FoodKeeper product's refrigerator, pantry, and freezer
@@ -25,6 +27,11 @@ data snapshot (data version 128; source file last modified in 2018). The
 `/options` endpoint returns the categories and specific products from this
 snapshot. Product shelf-life data may vary with preparation and package state;
 follow the product label and check the current USDA FoodKeeper entry.
+
+Prepared-dish checks use general cooked-leftover guidance. The ingredient list
+describes the dish; it does not independently determine safety or create an
+exact expiry date. If preparation or unrefrigerated time is unknown, the API
+reports that it cannot estimate the remaining storage window.
 
 Sources:
 
@@ -50,7 +57,8 @@ cp .env.example .env
 
 The API is available at `http://127.0.0.1:8000`. `GET /health` reports service
 status; `GET /options` supplies FoodKeeper categories, food items, and packaging
-options.
+options. `POST /predict` checks a FoodKeeper item, and `POST /assess-dish`
+checks a prepared dish using its reported storage history.
 
 ## Frontend setup
 
@@ -95,6 +103,7 @@ foodguard/
 │   ├── data/foodkeeper.json
 │   ├── foodkeeper.py
 │   ├── main.py
+│   ├── prepared_dishes.py
 │   ├── safety_rules.py
 │   ├── requirements.txt
 │   └── tests/

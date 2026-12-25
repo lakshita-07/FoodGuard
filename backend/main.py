@@ -5,6 +5,7 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
+from typing import Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -12,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 
 from foodkeeper import PRODUCTS, get_options
+from prepared_dishes import assess_prepared_dish
 from safety_rules import assess_food
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -41,6 +43,17 @@ class FoodInput(BaseModel):
     food_id: int = Field(gt=0)
     temperature: float = Field(ge=-100, le=100, allow_inf_nan=False)
     days_stored: float = Field(ge=0, le=36500, allow_inf_nan=False)
+
+
+class PreparedDishInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    dish_name: str = Field(min_length=1, max_length=120)
+    ingredients: str = Field(min_length=2, max_length=500)
+    storage_temperature_c: float = Field(ge=-100, le=100, allow_inf_nan=False)
+    hours_since_prepared: Optional[float] = Field(default=None, ge=0, le=87600, allow_inf_nan=False)
+    hours_unrefrigerated: Optional[float] = Field(default=None, ge=0, le=8760, allow_inf_nan=False)
+    hot_environment: bool = False
 
 
 def check_rate_limit(client_ip: str, now: float | None = None) -> None:
@@ -101,6 +114,24 @@ def predict(data: FoodInput, request: Request):
     return {
         "food": product["display_name"],
         "category": product["category"],
+        **assessment,
+        "explanation": f"{assessment['basis']}\n{assessment['recommendation']}",
+    }
+
+
+@app.post("/assess-dish")
+def assess_dish(data: PreparedDishInput, request: Request):
+    client_ip = request.client.host if request.client else "unknown"
+    check_rate_limit(client_ip)
+    assessment = assess_prepared_dish(
+        dish_name=data.dish_name,
+        ingredients=data.ingredients,
+        storage_temperature_c=data.storage_temperature_c,
+        hours_since_prepared=data.hours_since_prepared,
+        hours_unrefrigerated=data.hours_unrefrigerated,
+        hot_environment=data.hot_environment,
+    )
+    return {
         **assessment,
         "explanation": f"{assessment['basis']}\n{assessment['recommendation']}",
     }
